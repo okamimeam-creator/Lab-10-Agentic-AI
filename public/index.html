@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Topic Research Lab — CrewAI Agentic AI</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --card2:#0b1220; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#34d399; --warn:#fbbf24; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 32px 16px; }
+  h1 { margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin-top: 0; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; margin: 20px 0 12px; }
+  input { flex:1; min-width:240px; padding:12px 14px; border-radius:8px; border:1px solid #334155; background:var(--card); color:var(--text); font-size:16px; }
+  select { padding:12px 14px; border-radius:8px; border:1px solid #334155; background:var(--card); color:var(--text); font-size:15px; }
+  button { padding:12px 22px; border:0; border-radius:8px; background:var(--accent); color:#00263a; font-weight:600; font-size:16px; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .meta { font-size:13px; color: var(--ok); margin-bottom:14px; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+  .grid3 { display:grid; grid-template-columns: repeat(3, 1fr); gap:16px; }
+  @media (max-width: 860px) { .grid, .grid3 { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border-radius:12px; padding:16px; margin-bottom:16px; border: 1px solid #334155; }
+  .card h2 { margin-top:0; font-size:17px; color:var(--accent); }
+  .badge { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; background:#0ea5e922; color:var(--accent); margin-left:6px; }
+  .out { white-space: pre-wrap; line-height:1.6; font-size:14px; }
+  .src a { color:var(--accent); text-decoration:none; font-weight:600; }
+  .src p { margin:2px 0 0; color:var(--muted); font-size:14px; }
+  .src { margin-bottom:12px; }
+  .err { color:#f87171; }
+  .saved-list { display:flex; flex-wrap:wrap; gap:8px; }
+  .saved-btn { background:var(--card2); color:var(--text); border:1px solid #334155; padding:6px 12px; font-size:13px; border-radius:6px; cursor:pointer; }
+  .saved-btn:hover { border-color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Topic Research Lab <span class="badge">Agentic AI · CrewAI</span></h1>
+  <p class="sub">CrewAI Multi-Agent System (Senior Researcher → Senior Writer → Fact-Check Editor) + Fast Parallel Mode (Serper + Groq + Gemini)</p>
+
+  <div class="controls">
+    <input id="topic" placeholder="Enter topic, e.g. manus ai vs v0.app or Gold price" />
+    <select id="mode">
+      <option value="agentic-editor">CrewAI 3-Agent Crew (Researcher + Writer + Fact-Checker)</option>
+      <option value="agentic-basic">CrewAI 2-Agent Crew (Researcher + Writer)</option>
+      <option value="fast">Fast Parallel (Groq + Gemini)</option>
+    </select>
+    <button id="go">Run</button>
+  </div>
+
+  <div id="status" class="sub"></div>
+  <div id="meta" class="meta" hidden></div>
+
+  <div id="agenticResult" hidden>
+    <div class="card">
+      <h2>Final Verified Output <span id="savedBadge" class="badge"></span></h2>
+      <div id="finalOutput" class="out"></div>
+    </div>
+    <div class="grid3">
+      <div class="card"><h2>1. Senior Researcher</h2><div id="researchReport" class="out"></div></div>
+      <div class="card"><h2>2. Senior Writer</h2><div id="draftArticle" class="out"></div></div>
+      <div class="card"><h2>3. Fact-Check Editor</h2><div id="editorReview" class="out"></div></div>
+    </div>
+    <div class="card"><h2>Sources (Serper)</h2><div id="agenticSources"></div></div>
+  </div>
+
+  <div id="fastResult" hidden>
+    <div class="grid">
+      <div class="card"><h2>Groq Output</h2><div id="groq" class="out"></div></div>
+      <div class="card"><h2>Google Gemini Output</h2><div id="gemini" class="out"></div></div>
+    </div>
+    <div class="card"><h2>Sources (Serper)</h2><div id="sources"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>Saved Notebook &amp; CrewAI Reports (output/)</h2>
+    <div id="savedList" class="saved-list">Loading...</div>
+    <div id="savedViewer" class="out" style="margin-top:12px;" hidden></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c]));
+
+function renderSources(el, list) {
+  el.innerHTML = (list || []).length
+    ? list.map((s, i) => `<div class="src"><a href="${esc(s.link)}" target="_blank" rel="noopener">[${i + 1}] ${esc(s.title)}</a><p>${esc(s.snippet)}</p></div>`).join("")
+    : '<p class="sub">No search sources returned.</p>';
+}
+
+async function loadSavedOutputs() {
+  try {
+    const res = await fetch("/api/outputs");
+    const data = await res.json();
+    const files = data.files || [];
+    $("savedList").innerHTML = files.length
+      ? files.map((f) => `<button class="saved-btn" onclick="viewSaved('${esc(f)}')">${esc(f)}</button>`).join("")
+      : '<span class="sub">No saved reports yet.</span>';
+  } catch {
+    $("savedList").textContent = "Could not load saved reports.";
+  }
+}
+
+window.viewSaved = async (name) => {
+  const viewer = $("savedViewer");
+  viewer.hidden = false;
+  viewer.textContent = "Loading " + name + "...";
+  const res = await fetch("/api/outputs/" + encodeURIComponent(name));
+  const data = await res.json();
+  viewer.textContent = data.content || data.error || "";
+};
+
+async function run() {
+  const topic = $("topic").value.trim();
+  const mode = $("mode").value;
+  if (!topic) return;
+
+  $("go").disabled = true;
+  $("agenticResult").hidden = true;
+  $("fastResult").hidden = true;
+  $("meta").hidden = true;
+
+  if (mode === "fast") {
+    $("status").textContent = "Running Serper + Groq + Gemini in parallel...";
+    try {
+      const res = await fetch("/api/research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Request failed");
+      $("groq").textContent = data.groq;
+      $("gemini").textContent = data.gemini;
+      renderSources($("sources"), data.sources);
+      $("fastResult").hidden = false;
+      $("status").textContent = "";
+    } catch (e) {
+      $("status").innerHTML = '<span class="err">' + esc(e.message) + "</span>";
+    } finally {
+      $("go").disabled = false;
+    }
+    return;
+  }
+
+  const crewMode = mode === "agentic-basic" ? "basic" : "editor";
+  $("status").textContent = `Running CrewAI (${crewMode}) multi-agent workflow (Researcher → Writer${crewMode === "editor" ? " → Fact-Check Editor" : ""})...`;
+  try {
+    const res = await fetch("/api/agentic-research", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ topic, mode: crewMode }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "CrewAI execution failed");
+
+    $("meta").textContent = `Model: ${data.model_used} | Duration: ${data.duration_seconds}s | Serper: ${data.serper_enabled ? "ON" : "OFF"}`;
+    $("meta").hidden = false;
+    $("finalOutput").textContent = data.final_output || "";
+    $("savedBadge").textContent = data.saved_file ? `Saved: ${data.saved_file}` : "";
+    $("researchReport").textContent = data.research_report || "(empty)";
+    $("draftArticle").textContent = data.draft_article || "(empty)";
+    $("editorReview").textContent = data.editor_review || "(skipped in basic mode)";
+    renderSources($("agenticSources"), data.sources);
+    $("agenticResult").hidden = false;
+    $("status").textContent = "";
+    loadSavedOutputs();
+  } catch (e) {
+    $("status").innerHTML = '<span class="err">' + esc(e.message) + "</span>";
+  } finally {
+    $("go").disabled = false;
+  }
+}
+
+$("go").addEventListener("click", run);
+$("topic").addEventListener("keydown", (e) => e.key === "Enter" && run());
+loadSavedOutputs();
+</script>
+</body>
+</html>

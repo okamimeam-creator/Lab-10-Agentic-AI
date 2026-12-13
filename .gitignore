@@ -1,0 +1,18 @@
+# Environment secrets (never commit real API keys!)
+.env
+env
+*.env
+
+# Virtual environments & dependencies
+.venv/
+venv/
+node_modules/
+
+# Python / Jupyter caches
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Logs / temporary files
+*.log
+output_files.zip
